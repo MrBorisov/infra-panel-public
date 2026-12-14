@@ -6,7 +6,6 @@ import {
   Card,
   Checkbox,
   Group,
-  Menu,
   Modal,
   PasswordInput,
   SimpleGrid,
@@ -20,10 +19,10 @@ import {
 } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
-import { IconBrandDiscord, IconBrandTelegram, IconPencil, IconPlus, IconSend, IconTrash, IconWebhook } from '@tabler/icons-react';
+import { IconBrandTelegram, IconPencil, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
-import type { ChannelKind, NotificationsSettings, NotifyChannel } from '../../shared/types';
+import { useEffect, useState } from 'react';
+import type { NotificationsSettings, NotifyChannel } from '../../shared/types';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { FormFooter } from '../components/FormFooter';
@@ -139,37 +138,8 @@ function MyTopicsCard({ s }: { s: NotificationsSettings }) {
 /** Подпись темы в настройках: у тем модулей — с названием модуля («Модуль: Тема») */
 const topicLabel = (t: NotificationsSettings['topics'][number]) => (t.module === 'infra' ? t.label : `${t.group}: ${t.label}`);
 
-const KIND_META: Record<ChannelKind, { label: string; icon: ReactNode }> = {
-  telegram_bot: { label: 'Свой Telegram-бот', icon: <IconBrandTelegram size={18} color="#229ED9" /> },
-  discord_bot: { label: 'Свой Discord-бот', icon: <IconBrandDiscord size={18} color="#5865F2" /> },
-  discord_webhook: { label: 'Discord-вебхук', icon: <IconWebhook size={18} color="#5865F2" /> },
-};
-
-/** Подсказки, где взять токен и адрес — у каждого вида свои */
-const KIND_HELP: Record<ChannelKind, { secretLabel: string; secretHint: string; targetLabel?: string; targetHint?: string; targetPlaceholder?: string }> = {
-  telegram_bot: {
-    secretLabel: 'Токен бота',
-    secretHint: '@BotFather → /newbot (или /mybots → API Token). Вид: 123456789:AAE…',
-    targetLabel: 'Chat ID',
-    targetPlaceholder: '-1001234567890 или @mychannel',
-    targetHint: 'Добавьте бота в группу или канал (в канал — админом). ID группы: перешлите оттуда сообщение боту @getidsbot. Для публичного канала можно указать @имя',
-  },
-  discord_bot: {
-    secretLabel: 'Токен бота',
-    secretHint: 'discord.com/developers → ваше приложение → Bot → Reset Token. Пригласите бота на сервер с правами View Channel, Send Messages, Embed Links',
-    targetLabel: 'ID канала',
-    targetPlaceholder: '112233445566778899',
-    targetHint: 'В Discord включите режим разработчика (Настройки → Расширенные), затем ПКМ по каналу → «Копировать ID»',
-  },
-  discord_webhook: {
-    secretLabel: 'Ссылка вебхука',
-    secretHint: 'Настройки канала → Интеграции → Вебхуки → Скопировать URL',
-  },
-};
-
 interface ChannelForm {
   id?: number;
-  kind: ChannelKind;
   name: string;
   secret: string;
   target: string;
@@ -179,17 +149,16 @@ interface ChannelForm {
 function ChannelModal({ s, edit, onClose }: { s: NotificationsSettings; edit: ChannelForm; onClose: () => void }) {
   const qc = useQueryClient();
   const [form, setForm] = useState<ChannelForm>(edit);
-  const help = KIND_HELP[form.kind];
   const save = useMutation({
     mutationFn: () =>
       form.id
         ? api.patch(`/api/channels/${form.id}`, {
             name: form.name,
             topics: form.topics,
+            target: form.target,
             ...(form.secret ? { secret: form.secret } : {}),
-            ...(help.targetLabel ? { target: form.target } : {}),
           })
-        : api.post('/api/channels', { ...form, target: help.targetLabel ? form.target : null }),
+        : api.post('/api/channels', form),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['notifications'] });
       onClose();
@@ -198,24 +167,22 @@ function ChannelModal({ s, edit, onClose }: { s: NotificationsSettings; edit: Ch
   });
   return (
     <Stack>
-      <TextInput label="Название" placeholder="Например: алерты корпы" value={form.name} onChange={(e) => setForm({ ...form, name: e.currentTarget.value })} data-autofocus />
+      <TextInput label="Название" placeholder="Например: рабочий чат" value={form.name} onChange={(e) => setForm({ ...form, name: e.currentTarget.value })} data-autofocus />
       <PasswordInput
-        label={help.secretLabel}
-        description={help.secretHint}
+        label="Токен бота"
+        description="@BotFather → /newbot (или /mybots → API Token). Вид: 123456789:AAE…"
         placeholder={form.id ? 'Сохранён. Оставьте пустым, чтобы не менять' : undefined}
         value={form.secret}
         onChange={(e) => setForm({ ...form, secret: e.currentTarget.value })}
         autoComplete="off"
       />
-      {help.targetLabel && (
-        <TextInput
-          label={help.targetLabel}
-          description={help.targetHint}
-          placeholder={help.targetPlaceholder}
-          value={form.target}
-          onChange={(e) => setForm({ ...form, target: e.currentTarget.value })}
-        />
-      )}
+      <TextInput
+        label="Chat ID"
+        description="Добавьте бота в группу или канал (в канал — админом). ID группы: перешлите оттуда сообщение боту @getidsbot. Для публичного канала можно указать @имя"
+        placeholder="-1001234567890 или @mychannel"
+        value={form.target}
+        onChange={(e) => setForm({ ...form, target: e.currentTarget.value })}
+      />
       <Text size="sm" fw={500}>
         Темы
       </Text>
@@ -233,7 +200,7 @@ function ChannelModal({ s, edit, onClose }: { s: NotificationsSettings; edit: Ch
         onCancel={onClose}
         onClick={() => save.mutate()}
         loading={save.isPending}
-        disabled={!form.name.trim() || (!form.id && !form.secret.trim()) || (!!help.targetLabel && !form.target.trim()) || !form.topics.length}
+        disabled={!form.name.trim() || (!form.id && !form.secret.trim()) || !form.target.trim() || !form.topics.length}
       >
         Сохранить
       </FormFooter>
@@ -302,7 +269,7 @@ function ChannelsCard({ s }: { s: NotificationsSettings }) {
         refresh();
       },
     });
-  const start = (kind: ChannelKind) => setEdit({ kind, name: '', secret: '', target: '', topics: defaultTopics.length ? defaultTopics : s.topics.map((t) => t.key) });
+  const start = () => setEdit({ name: '', secret: '', target: '', topics: defaultTopics.length ? defaultTopics : s.topics.map((t) => t.key) });
 
   return (
     <Card withBorder>
@@ -310,36 +277,23 @@ function ChannelsCard({ s }: { s: NotificationsSettings }) {
         <div>
           <Title order={4}>Каналы пространства</Title>
           <Text size="xs" c="dimmed">
-            Свои боты и вебхуки — например, рабочий чат или канал команды
+            Свои Telegram-боты — например, рабочий чат или канал команды
           </Text>
         </div>
-        <Menu position="bottom-end">
-          <Menu.Target>
-            <Button size="xs" variant="light" leftSection={<IconPlus size={14} />}>
-              Добавить канал
-            </Button>
-          </Menu.Target>
-          <Menu.Dropdown>
-            {(Object.keys(KIND_META) as ChannelKind[]).map((k) => (
-              <Menu.Item key={k} leftSection={KIND_META[k].icon} onClick={() => start(k)}>
-                {KIND_META[k].label}
-              </Menu.Item>
-            ))}
-          </Menu.Dropdown>
-        </Menu>
+        <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={start}>
+          Добавить канал
+        </Button>
       </Group>
 
-      {(!s.bridge.telegram || !s.bridge.discord) && (
+      {!s.bridgeConfigured && (
         <Alert color="gray" mb="sm">
-          Отправку делает бот-посредник на зарубежной VDS (из РФ API Telegram и Discord недоступны).
-          {!s.bridge.telegram && ' Мост Telegram не настроен (TG_BOT_API_TOKEN) — сообщения в Telegram будут ждать в очереди.'}
-          {!s.bridge.discord && ' Мост Discord не настроен (BOT_API_TOKEN) — сообщения в Discord будут ждать в очереди.'}
+          Отправку делает бот-посредник на зарубежной VDS (из РФ API Telegram недоступен). Мост не настроен (TG_BOT_API_TOKEN) — сообщения будут ждать в очереди.
         </Alert>
       )}
 
       {s.channels.length === 0 ? (
         <Text size="sm" c="dimmed">
-          Каналов пока нет. Добавьте своего Telegram- или Discord-бота, чтобы тревоги приходили в общий чат.
+          Каналов пока нет. Добавьте своего Telegram-бота, чтобы тревоги приходили в общий чат.
         </Text>
       ) : (
         <Table.ScrollContainer minWidth={640}>
@@ -349,7 +303,7 @@ function ChannelsCard({ s }: { s: NotificationsSettings }) {
                 <Table.Tr key={c.id} opacity={c.enabled ? 1 : 0.55}>
                   <Table.Td>
                     <Group gap="xs" wrap="nowrap">
-                      <Tooltip label={KIND_META[c.kind].label}>{KIND_META[c.kind].icon}</Tooltip>
+                      <IconBrandTelegram size={18} color="#229ED9" />
                       <div style={{ minWidth: 0 }}>
                         <Text size="sm" fw={500}>
                           {c.name}
@@ -383,7 +337,7 @@ function ChannelsCard({ s }: { s: NotificationsSettings }) {
                       <ActionIcon
                         variant="subtle"
                         color="gray"
-                        onClick={() => setEdit({ id: c.id, kind: c.kind, name: c.name, secret: '', target: c.target ?? '', topics: c.topics })}
+                        onClick={() => setEdit({ id: c.id, name: c.name, secret: '', target: c.target ?? '', topics: c.topics })}
                       >
                         <IconPencil size={15} />
                       </ActionIcon>
@@ -398,13 +352,13 @@ function ChannelsCard({ s }: { s: NotificationsSettings }) {
           </Table>
         </Table.ScrollContainer>
       )}
-      {s.queue && (s.queue.telegramPending > 20 || s.queue.discordPending > 20) && (
+      {s.queuePending > 20 && (
         <Alert color="orange" mt="sm">
-          В очереди скопились сообщения (Telegram: {s.queue.telegramPending}, Discord: {s.queue.discordPending}). Похоже, бот на VDS не забирает их — проверьте, что он запущен.
+          В очереди скопились сообщения ({s.queuePending}). Похоже, бот на VDS не забирает их — проверьте, что он запущен.
         </Alert>
       )}
-      <Modal opened={opened} onClose={() => setEdit(null)} title={form ? `${form.id ? 'Канал' : 'Новый канал'}: ${KIND_META[form.kind].label}` : ''} size="lg">
-        {form && <ChannelModal key={`${form.kind}-${form.id ?? 'new'}-${opened}`} s={s} edit={form} onClose={() => setEdit(null)} />}
+      <Modal opened={opened} onClose={() => setEdit(null)} title={form?.id ? 'Канал' : 'Новый канал'} size="lg">
+        {form && <ChannelModal key={`${form.id ?? 'new'}-${opened}`} s={s} edit={form} onClose={() => setEdit(null)} />}
       </Modal>
     </Card>
   );

@@ -22,9 +22,8 @@ export const config = {
     // свои: иначе мониторинг — окно во внутреннюю сеть сервера (monitor/netguard.ts)
     allowPrivate: env.MONITOR_ALLOW_PRIVATE === 'true',
   },
-  // Мост к ботам на зарубежной VDS : боты забирают очереди сами
+  // Мост к боту на зарубежной VDS: бот забирает очередь сам
   bots: {
-    discordToken: env.BOT_API_TOKEN ?? '',
     telegramToken: env.TG_BOT_API_TOKEN ?? '',
     telegramBotUsername: (env.TELEGRAM_BOT_USERNAME ?? '').replace(/^@/, ''),
     telegramLinkTtlMin: Number(env.TG_LINK_TOKEN_EXPIRE_MIN ?? 15),

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { and, eq } from 'drizzle-orm';
-import { app, bridge, db, join, makeUser, schema } from './helpers.js';
+import { app, bridge, db, join, makeUser, schema, TG_CHANNEL } from './helpers.js';
 
 const { config } = await import('../src/server/config.js');
 const { ENTITY_LIMITS } = await import('../src/server/routes/entities.js');
@@ -33,7 +33,7 @@ test('квоты: объекты, свои пространства, канал�
   assert.equal(created.at(-1), 400);
 
   const channel = (i: number) =>
-    u.req('POST', '/api/channels', { kind: 'discord_webhook', name: `c${i}`, secret: `https://discord.com/api/webhooks/1${i}/abc`, topics: ['infra.status'] });
+    u.req('POST', '/api/channels', { ...TG_CHANNEL, name: `c${i}`, topics: ['infra.status'] });
   for (let i = 0; i < 20; i++) assert.equal((await channel(i)).status, 200);
   assert.equal((await channel(20)).status, 400);
 });
@@ -73,9 +73,9 @@ test('удаление пользователя: владельца простр
   const [boss, member] = [await makeUser('Boss'), await makeUser('Member')];
   await join(boss, member, { infraAccess: 'none' });
   assert.equal((await admin.req('DELETE', `/api/users/${boss.userId}`)).status, 400, 'сначала передать владение');
-  const ch = await member.req('POST', '/api/channels', { kind: 'discord_webhook', name: 'c', secret: 'https://discord.com/api/webhooks/9/abc', topics: ['infra.status'] });
+  const ch = await member.req('POST', '/api/channels', { ...TG_CHANNEL, name: 'c', topics: ['infra.status'] });
   assert.equal((await member.req('POST', `/api/channels/${ch.body.id}/test`)).status, 200);
-  const pending = () => db.select().from(schema.discordQueue).where(eq(schema.discordQueue.status, 'pending')).all().length;
+  const pending = () => db.select().from(schema.tgQueue).where(eq(schema.tgQueue.status, 'pending')).all().length;
   const before = pending();
   assert.equal((await admin.req('DELETE', `/api/users/${member.userId}`)).status, 200);
   assert.equal(pending(), before - 1, 'неотправленное его канала удалено');
@@ -90,7 +90,7 @@ test('смена пароля: вход новым паролем', async () => 
 });
 
 test('мост принимает только адреса из BOT_ALLOWED_IPS', async () => {
-  const pending = (remoteAddress: string) => bridge('tg', 'pending', undefined, remoteAddress);
+  const pending = (remoteAddress: string) => bridge('pending', undefined, remoteAddress);
   assert.equal((await pending('203.0.113.77')).statusCode, 200, 'пустой список — как раньше');
   config.bots.allowedIps = ['203.0.113.50'];
   try {

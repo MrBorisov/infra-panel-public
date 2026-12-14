@@ -173,7 +173,7 @@ export function registerAuth(app: FastifyInstance) {
   app.addHook('onRequest', async (req, reply) => {
     const path = accessPath(req);
     if (!path.startsWith('/api/')) return;
-    // Мост ботов (/api/v1/bot/*, /api/v1/tg/*) проверяет свой токен сам
+    // Мост ботов (/api/v1/tg/*) проверяет свой токен сам
     if (path.startsWith('/api/v1/')) return;
 
     // Защита от CSRF: изменяющие запросы принимаем только со своего origin

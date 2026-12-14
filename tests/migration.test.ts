@@ -69,7 +69,7 @@ test('0007: от EVE ничего не остаётся, данные ядра �
       .run(now + 1e6, now);
     sqlite.prepare(`INSERT INTO workspace_modules (workspace_id, module_id, enabled, updated_at) VALUES (10, 'eve', 0, ?), (10, 'demo', 0, ?)`).run(now, now);
     sqlite.prepare(`INSERT INTO system_settings (key, value, updated_at) VALUES ('module.eve.enabled', 'false', ?), ('module.demo.enabled', 'false', ?)`).run(now, now);
-    const channel = sqlite.prepare(`INSERT INTO notify_channels (workspace_id, kind, name, secret_enc, topics, created_at, updated_at) VALUES (10, 'discord_webhook', ?, 'x', ?, ?, ?)`);
+    const channel = sqlite.prepare(`INSERT INTO notify_channels (workspace_id, kind, name, secret_enc, topics, created_at, updated_at) VALUES (10, 'telegram_bot', ?, 'x', ?, ?, ?)`);
     channel.run('mixed', '["eve.fuel","infra.status","demo.ping"]', now, now);
     channel.run('core', '["infra.status"]', now, now);
     const event = sqlite.prepare(`INSERT INTO events (workspace_id, entity_type, entity_id, kind, message, created_at) VALUES (10, ?, 1, 'x', 'm', ?)`);
@@ -85,5 +85,22 @@ test('0007: от EVE ничего не остаётся, данные ядра �
   assert.deepEqual(sqlite.prepare('SELECT module_id AS m FROM workspace_modules').all(), [{ m: 'demo' }]);
   assert.deepEqual(sqlite.prepare('SELECT key FROM system_settings').all(), [{ key: 'module.demo.enabled' }]);
   assert.deepEqual(sqlite.prepare('SELECT entity_type AS t FROM events').all(), [{ t: 'server' }]);
+  sqlite.close();
+});
+
+// 0008: Discord убран — его каналы и очередь уходят, Telegram-каналы и их очередь остаются
+test('0008: каналы Discord удалены, Telegram не тронут', () => {
+  const sqlite = migrateWithData(7, (sqlite, now) => {
+    const channel = sqlite.prepare(`INSERT INTO notify_channels (id, workspace_id, kind, name, secret_enc, topics, created_at, updated_at) VALUES (?, 10, ?, ?, 'x', '["infra.status"]', ?, ?)`);
+    channel.run(1, 'discord_webhook', 'вебхук', now, now);
+    channel.run(2, 'telegram_bot', 'группа', now, now);
+    channel.run(3, 'discord_bot', 'бот', now, now);
+    sqlite.prepare(`INSERT INTO discord_queue (channel_id, embed, created_at) VALUES (1, '{}', ?)`).run(now);
+    sqlite.prepare(`INSERT INTO tg_queue (channel_id, chat_id, text, created_at) VALUES (2, '-100', 't', ?)`).run(now);
+  });
+  assert.deepEqual(sqlite.prepare('SELECT id, name, secret_enc AS s FROM notify_channels').all(), [{ id: 2, name: 'группа', s: 'x' }]);
+  assert.deepEqual(sqlite.prepare('SELECT channel_id AS c FROM tg_queue').all(), [{ c: 2 }]);
+  assert.ok(!columns(sqlite, 'notify_channels').includes('kind'));
+  assert.deepEqual(columns(sqlite, 'discord_queue'), []);
   sqlite.close();
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { eq } from 'drizzle-orm';
-import { app, db, join, makeUser, schema, type Client } from './helpers.js';
+import { app, db, join, makeUser, schema, TG_CHANNEL, type Client } from './helpers.js';
 
 const { encrypt } = await import('../src/server/crypto.js');
 const { cleanupModules, installModules } = await import('../src/server/modules.js');
@@ -25,11 +25,11 @@ const setSite = (enabled: boolean) => admin.req('PATCH', '/api/system/modules/de
 const channel = (topics: string[]) =>
   db
     .insert(schema.notifyChannels)
-    .values({ workspaceId: alice.workspaceId, kind: 'discord_webhook', name: topics.join(','), secretEnc: encrypt('https://discord.com/api/webhooks/1/abc'), topics: JSON.stringify(topics) })
+    .values({ workspaceId: alice.workspaceId, name: topics.join(','), secretEnc: encrypt(TG_CHANNEL.secret), target: TG_CHANNEL.target, topics: JSON.stringify(topics) })
     .returning()
     .get();
 const savedTopics = (id: number) => JSON.parse(db.select().from(schema.notifyChannels).where(eq(schema.notifyChannels.id, id)).get()!.topics);
-const queued = (channelId: number) => db.select().from(schema.discordQueue).where(eq(schema.discordQueue.channelId, channelId)).all().length;
+const queued = (channelId: number) => db.select().from(schema.tgQueue).where(eq(schema.tgQueue.channelId, channelId)).all().length;
 
 test('пути модуля: публичные — только объявленные, пользовательские — без пространства; кнопка входа и CSP', async () => {
   assert.equal((await anon('/api/demo/public')).statusCode, 200);

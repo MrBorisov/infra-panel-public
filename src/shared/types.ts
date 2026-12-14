@@ -114,11 +114,8 @@ export interface InviteRow {
   createdAt: number;
 }
 
-export type ChannelKind = 'telegram_bot' | 'discord_bot' | 'discord_webhook';
-
 export interface NotifyChannel {
   id: number;
-  kind: ChannelKind;
   name: string;
   target: string | null;
   where: string;
@@ -134,10 +131,11 @@ export interface NotificationsSettings {
   topics: { key: string; label: string; group: string; module: string; channelDefault: boolean }[];
   myTopics: string[];
   telegram: { botConfigured: boolean; linked: boolean; username: string | null };
-  bridge: { telegram: boolean; discord: boolean };
+  bridgeConfigured: boolean;
   canManageChannels: boolean;
   channels: NotifyChannel[];
-  queue: { telegramPending: number; discordPending: number } | null;
+  /** Сколько ждёт отправки; без прав на каналы — 0 */
+  queuePending: number;
 }
 
 export type EntityPath = 'accounts' | 'servers' | 'hostings' | 'domains' | 'sites';

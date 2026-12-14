@@ -26,7 +26,7 @@ RestrictSUIDSGID=true
 LockPersonality=true
 CapabilityBoundingSet=
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
-# Боту нужны только Telegram/Discord и мост панели — всё это в интернете. Частные сети закрыты:
+# Боту нужны только Telegram и мост панели — всё это в интернете. Частные сети закрыты:
 # за VDS может быть внутренняя сеть (туннель, VPN), и подставной адрес из очереди не должен туда попасть.
 # Loopback открыт: через 127.0.0.53 идёт DNS. Если в /etc/resolv.conf DNS-сервер из частной
 # сети — добавьте IPAddressAllow=<его адрес> (bots/README.md)

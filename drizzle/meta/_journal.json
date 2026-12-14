@@ -57,6 +57,13 @@
       "when": 1794466951803,
       "tag": "0007_remove_eve",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797234450787,
+      "tag": "0008_remove_discord",
+      "breakpoints": true
     }
   ]
 }

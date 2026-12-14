@@ -16,9 +16,8 @@ import { idParam, reqStr } from '../validation.js';
 
 const PENDING_LIMIT = 50;
 
-// ══ Мост для ботов (пути с завершающим слэшем) ══════════
-// Расширение контракта: у сообщений своих ботов есть bot_token (и channel_id у Discord) —
-// бот на VDS шлёт от имени этого бота. Нужны боты из bots/ этого репозитория.
+// ══ Мост для бота на VDS (пути с завершающим слэшем) ═══════════════════════
+// У сообщений своих ботов есть bot_token — бот на VDS шлёт от имени этого бота.
 
 function presented(req: FastifyRequest) {
   const header = req.headers['x-bot-token'];
@@ -34,21 +33,19 @@ function safeEqual(a: string, b: string) {
 }
 
 /** Проверка секрета бота ДО разбора тела. Пустой секрет в настройках — мост выключен */
-function botAuth(kind: 'discord' | 'telegram') {
-  return async (req: FastifyRequest, reply: FastifyReply) => {
-    const expected = kind === 'discord' ? config.bots.discordToken : config.bots.telegramToken;
-    // Токен в query попадает в логи и историю — не принимаем
-    const query = req.query as Record<string, unknown>;
-    if (!expected || 'token' in query || 'bot_token' in query || !safeEqual(presented(req), expected)) {
-      return reply.code(403).send({ error: 'forbidden' });
-    }
-    // req.ip — настоящий адрес клиента: nginx перезаписывает X-Forwarded-For, Fastify верит только локальному прокси
-    const allowed = config.bots.allowedIps;
-    if (allowed.length && !allowed.includes(req.ip.replace(/^::ffff:/, ''))) {
-      req.log.warn({ ip: req.ip }, 'Мост: запрос с адреса не из BOT_ALLOWED_IPS');
-      return reply.code(403).send({ error: 'forbidden' });
-    }
-  };
+async function botAuth(req: FastifyRequest, reply: FastifyReply) {
+  const expected = config.bots.telegramToken;
+  // Токен в query попадает в логи и историю — не принимаем
+  const query = req.query as Record<string, unknown>;
+  if (!expected || 'token' in query || 'bot_token' in query || !safeEqual(presented(req), expected)) {
+    return reply.code(403).send({ error: 'forbidden' });
+  }
+  // req.ip — настоящий адрес клиента: nginx перезаписывает X-Forwarded-For, Fastify верит только локальному прокси
+  const allowed = config.bots.allowedIps;
+  if (allowed.length && !allowed.includes(req.ip.replace(/^::ffff:/, ''))) {
+    req.log.warn({ ip: req.ip }, 'Мост: запрос с адреса не из BOT_ALLOWED_IPS');
+    return reply.code(403).send({ error: 'forbidden' });
+  }
 }
 
 const markSentBody = z.object({
@@ -57,7 +54,8 @@ const markSentBody = z.object({
 });
 
 /** Отметить доставку; заодно обновить статус каналов — чтобы в настройках было видно, работает ли канал */
-function markSent(table: typeof schema.tgQueue | typeof schema.discordQueue, body: unknown) {
+function markSent(body: unknown) {
+  const table = schema.tgQueue;
   const parsed = markSentBody.safeParse(body);
   if (!parsed.success) throw new HttpError(400, 'bad params');
   const { ids, failed } = parsed.data;
@@ -99,26 +97,7 @@ function markSent(table: typeof schema.tgQueue | typeof schema.discordQueue, bod
 const chatIdValue = (chatId: string) => (/^-?\d+$/.test(chatId) ? Number(chatId) : chatId);
 
 function botBridgeRoutes(app: FastifyInstance) {
-  const discord = { onRequest: botAuth('discord') };
-  const telegram = { onRequest: botAuth('telegram') };
-
-  app.get('/api/v1/bot/pending/', discord, async () =>
-    db
-      .select()
-      .from(schema.discordQueue)
-      .where(eq(schema.discordQueue.status, 'pending'))
-      .orderBy(asc(schema.discordQueue.createdAt))
-      .limit(PENDING_LIMIT)
-      .all()
-      .map((m) => ({
-        id: m.id,
-        embed_data: JSON.parse(m.embed),
-        ...(m.webhookUrlEnc ? { webhook_url: decrypt(m.webhookUrlEnc) } : {}),
-        ...(m.botTokenEnc ? { bot_token: decrypt(m.botTokenEnc), channel_id: m.target } : {}),
-      })),
-  );
-
-  app.post('/api/v1/bot/mark-sent/', discord, async (req) => markSent(schema.discordQueue, req.body));
+  const telegram = { onRequest: botAuth };
 
   app.get('/api/v1/tg/pending/', telegram, async () =>
     db
@@ -136,7 +115,7 @@ function botBridgeRoutes(app: FastifyInstance) {
       })),
   );
 
-  app.post('/api/v1/tg/mark-sent/', telegram, async (req) => markSent(schema.tgQueue, req.body));
+  app.post('/api/v1/tg/mark-sent/', telegram, async (req) => markSent(req.body));
 
   // Бот панели получил /start <token> — привязываем Telegram к пользователю
   app.post('/api/v1/tg/link/', telegram, async (req, reply) => {
@@ -192,7 +171,7 @@ function telegramRoutes(app: FastifyInstance) {
   });
 }
 
-// ══ Каналы пространства: свои боты и вебхуки ══════════════════════════════
+// ══ Каналы пространства: свои Telegram-боты ═══════════════════════════════
 
 /** Настраивать каналы пространства может тот, у кого есть право правки инфраструктуры или управления модулем */
 function canManageChannels(req: FastifyRequest) {
@@ -214,63 +193,26 @@ function canTouchChannel(req: FastifyRequest, ch: typeof schema.notifyChannels.$
 
 const MAX_CHANNELS = 20;
 
-// Тестовые кнопки шлют через общих ботов: без лимита ими забивали бы очередь всем пространствам
+// Тестовые кнопки шлют через общего бота: без лимита ими забивали бы очередь всем пространствам
 const testLimit = { rateLimit: { max: 5, timeWindow: '1 minute', keyGenerator: (req: FastifyRequest) => `test:${req.user?.id ?? req.ip}` } };
 
-const DISCORD_WEBHOOK_RE = /^https:\/\/(?:ptb\.|canary\.)?(?:discord|discordapp)\.com\/api\/webhooks\/\d+\/[\w-]+$/;
 const TELEGRAM_TOKEN_RE = /^\d{5,}:[\w-]{30,}$/;
 const TELEGRAM_CHAT_RE = /^(-?\d{5,}|@[A-Za-z][A-Za-z0-9_]{4,})$/;
-const DISCORD_TOKEN_RE = /^[\w-]{20,}\.[\w-]{4,}\.[\w-]{20,}$/;
-const DISCORD_CHANNEL_RE = /^\d{17,20}$/;
-
-/** Формат секрета и адреса для каждого вида канала — ошибки по-человечески */
-const CHANNEL_RULES = {
-  telegram_bot: {
-    secret: [TELEGRAM_TOKEN_RE, 'Токен Telegram-бота выглядит как 123456789:AAE… (выдаёт @BotFather)'],
-    target: [TELEGRAM_CHAT_RE, 'Chat ID — число (у групп и каналов -100…) или @имя публичного канала'],
-  },
-  discord_bot: {
-    secret: [DISCORD_TOKEN_RE, 'Токен Discord-бота: Developer Portal → Bot → Reset Token'],
-    target: [DISCORD_CHANNEL_RE, 'ID канала Discord — число из 17–20 цифр (ПКМ по каналу → Копировать ID)'],
-  },
-  discord_webhook: {
-    secret: [DISCORD_WEBHOOK_RE, 'Нужна ссылка вебхука Discord: https://discord.com/api/webhooks/…'],
-    target: null,
-  },
-} as const satisfies Record<(typeof schema.channelKinds)[number], { secret: readonly [RegExp, string]; target: readonly [RegExp, string] | null }>;
-
-function checkSecret(kind: keyof typeof CHANNEL_RULES, secret: string) {
-  const [re, msg] = CHANNEL_RULES[kind].secret;
-  if (!re.test(secret)) throw new HttpError(400, msg);
+function checkSecret(secret: string) {
+  if (!TELEGRAM_TOKEN_RE.test(secret)) throw new HttpError(400, 'Токен Telegram-бота выглядит как 123456789:AAE… (выдаёт @BotFather)');
 }
 
-function checkTarget(kind: keyof typeof CHANNEL_RULES, target: string | null | undefined) {
-  const rule = CHANNEL_RULES[kind].target;
-  if (!rule) return null;
-  if (!target || !rule[0].test(target)) throw new HttpError(400, rule[1]);
-  return target;
-}
-
-function maskWebhook(url: string) {
-  const m = url.match(/webhooks\/(\d+)\//);
-  return m ? `…/webhooks/${m[1]}/•••` : '•••';
+function checkTarget(target: string) {
+  if (!TELEGRAM_CHAT_RE.test(target)) throw new HttpError(400, 'Chat ID — число (у групп и каналов -100…) или @имя публичного канала');
 }
 
 /** Что показать о канале, не раскрывая секрет */
 function describeChannel(ch: typeof schema.notifyChannels.$inferSelect) {
-  const secret = decrypt(ch.secretEnc);
-  const where =
-    ch.kind === 'discord_webhook'
-      ? maskWebhook(secret)
-      : ch.kind === 'telegram_bot'
-        ? `бот ${secret.split(':')[0]} → чат ${ch.target}`
-        : `канал ${ch.target}`;
   return {
     id: ch.id,
-    kind: ch.kind,
     name: ch.name,
     target: ch.target,
-    where,
+    where: `бот ${decrypt(ch.secretEnc).split(':')[0]} → чат ${ch.target}`,
     // Темы удалённых модулей не показываем, но при правке они сохраняются
     topics: (parseTopics(ch.topics) ?? []).filter((t) => topicDef(t)),
     enabled: ch.enabled,
@@ -302,8 +244,7 @@ function workspaceNotificationRoutes(app: FastifyInstance) {
       : [];
     // Очередь — только своих каналов: общий счётчик выдавал активность чужих пространств
     const ids = channels.map((c) => c.id);
-    const pending = (table: typeof schema.tgQueue | typeof schema.discordQueue) =>
-      ids.length ? countRows(table, and(eq(table.status, 'pending'), inArray(table.channelId, ids))) : 0;
+    const channelsPending = ids.length ? countRows(schema.tgQueue, and(eq(schema.tgQueue.status, 'pending'), inArray(schema.tgQueue.channelId, ids))) : 0;
     // И свои личные сообщения через бота панели — по ним тоже видно, забирает ли бот очередь
     const personalPending = me.user.telegramUserId
       ? countRows(schema.tgQueue, and(eq(schema.tgQueue.status, 'pending'), eq(schema.tgQueue.chatId, String(me.user.telegramUserId)), isNull(schema.tgQueue.botTokenEnc)))
@@ -319,12 +260,12 @@ function workspaceNotificationRoutes(app: FastifyInstance) {
         linked: !!me.user.telegramUserId,
         username: me.user.telegramUsername,
       },
-      // Через мост идут и свои боты: без секретов моста доставки не будет
-      bridge: { telegram: !!config.bots.telegramToken, discord: !!config.bots.discordToken },
+      // Через мост идут и свои боты: без секрета моста доставки не будет
+      bridgeConfigured: !!config.bots.telegramToken,
       canManageChannels: manage,
       channels: channels.map(describeChannel),
       // Сколько ждёт отправки: если растёт — бот на VDS не забирает очередь
-      queue: manage ? { telegramPending: pending(schema.tgQueue) + personalPending, discordPending: pending(schema.discordQueue) } : null,
+      queuePending: manage ? channelsPending + personalPending : 0,
     };
   });
 
@@ -352,10 +293,9 @@ function workspaceNotificationRoutes(app: FastifyInstance) {
   };
 
   const channelBody = z.object({
-    kind: z.enum(schema.channelKinds),
     name: reqStr(100),
     secret: reqStr(500),
-    target: z.string().trim().max(100).nullish(),
+    target: reqStr(100),
     topics: z.array(z.string()).min(1, 'Выберите хотя бы одну тему'),
     enabled: z.boolean().default(true),
   });
@@ -364,39 +304,41 @@ function workspaceNotificationRoutes(app: FastifyInstance) {
     const body = channelBody.parse(req.body);
     const count = countRows(schema.notifyChannels, eq(schema.notifyChannels.workspaceId, wsId(req)));
     if (count >= MAX_CHANNELS) throw new HttpError(400, `Каналов в пространстве может быть не больше ${MAX_CHANNELS}`);
-    checkSecret(body.kind, body.secret);
-    const target = checkTarget(body.kind, body.target);
+    checkSecret(body.secret);
+    checkTarget(body.target);
     const topics = cleanTopics(req, body.topics);
     if (!topics.length) throw new HttpError(400, 'Нет тем, доступных по вашим правам');
     const ch = db
       .insert(schema.notifyChannels)
       .values({
         workspaceId: wsId(req),
-        kind: body.kind,
         name: body.name,
         secretEnc: encrypt(body.secret),
-        target,
+        target: body.target,
         topics: JSON.stringify(topics),
         enabled: body.enabled,
         createdBy: req.user!.id,
       })
       .returning({ id: schema.notifyChannels.id })
       .get();
-    audit(req, 'channel.create', { entityType: 'channel', entityId: ch.id, details: `${body.kind}: ${body.name}` });
+    audit(req, 'channel.create', { entityType: 'channel', entityId: ch.id, details: body.name });
     return { id: ch.id };
   });
 
   app.patch('/api/channels/:id', { preHandler: requireChannels }, async (req) => {
     const { id } = idParam.parse(req.params);
     const ch = touchableChannel(req, id);
-    const body = channelBody.omit({ kind: true }).partial().parse(req.body);
+    const body = channelBody.partial().parse(req.body);
     const patch: Partial<typeof schema.notifyChannels.$inferInsert> = {};
     if (body.name !== undefined) patch.name = body.name;
     if (body.secret) {
-      checkSecret(ch.kind, body.secret);
+      checkSecret(body.secret);
       patch.secretEnc = encrypt(body.secret);
     }
-    if (body.target !== undefined) patch.target = checkTarget(ch.kind, body.target);
+    if (body.target !== undefined) {
+      checkTarget(body.target);
+      patch.target = body.target;
+    }
     if (body.topics) {
       const hidden = hiddenTopics(parseTopics(ch.topics) ?? [], req.ws!);
       patch.topics = JSON.stringify([...cleanTopics(req, body.topics), ...hidden]);
@@ -416,7 +358,6 @@ function workspaceNotificationRoutes(app: FastifyInstance) {
     // со снимком токена потом уже не найти — оно ушло бы от имени удалённого канала
     db.transaction((tx) => {
       tx.delete(schema.tgQueue).where(and(eq(schema.tgQueue.status, 'pending'), eq(schema.tgQueue.channelId, ch.id))).run();
-      tx.delete(schema.discordQueue).where(and(eq(schema.discordQueue.status, 'pending'), eq(schema.discordQueue.channelId, ch.id))).run();
       tx.delete(schema.notifyChannels).where(eq(schema.notifyChannels.id, ch.id)).run();
     });
     audit(req, 'channel.delete', { entityType: 'channel', entityId: id, details: ch.name });
@@ -440,15 +381,14 @@ function workspaceNotificationRoutes(app: FastifyInstance) {
       .filter((c) => canTouchChannel(req, c))
       .map((c) => c.id);
     if (!ids.length) return [];
-    const pick = (table: typeof schema.tgQueue | typeof schema.discordQueue) =>
-      db
-        .select({ id: table.id, channelId: table.channelId, error: table.error, createdAt: table.createdAt })
-        .from(table)
-        .where(and(eq(table.status, 'failed'), inArray(table.channelId, ids)))
-        .orderBy(desc(table.id))
-        .limit(20)
-        .all();
-    return [...pick(schema.tgQueue), ...pick(schema.discordQueue)].sort((a, b) => b.createdAt - a.createdAt).slice(0, 20);
+    const q = schema.tgQueue;
+    return db
+      .select({ id: q.id, channelId: q.channelId, error: q.error, createdAt: q.createdAt })
+      .from(q)
+      .where(and(eq(q.status, 'failed'), inArray(q.channelId, ids)))
+      .orderBy(desc(q.id))
+      .limit(20)
+      .all();
   });
 }
 

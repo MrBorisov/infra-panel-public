@@ -301,22 +301,16 @@ export const notificationsSent = sqliteTable('notifications_sent', {
 });
 
 // ══ Оповещения ═══════════════════════════════════════════════════════════
-// Отправку делают боты на зарубежной VDS (из РФ API Telegram и Discord недоступны): они
-// забирают очереди через /api/v1/bot/* и /api/v1/tg/*.
+// Отправку делает бот на зарубежной VDS (из РФ API Telegram недоступен): он забирает
+// очередь через /api/v1/tg/*.
 
-export const channelKinds = ['telegram_bot', 'discord_bot', 'discord_webhook'] as const;
-
-/**
- * Канал оповещений пространства: свой Telegram-бот (токен + chat id), свой Discord-бот
- * (токен + id канала) или Discord-вебхук. Секрет (токен или адрес вебхука) — зашифрован.
- */
+/** Канал оповещений пространства: свой Telegram-бот (токен + chat id). Токен — зашифрован */
 export const notifyChannels = sqliteTable('notify_channels', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   workspaceId: workspaceRef(),
-  kind: text('kind', { enum: channelKinds }).notNull(),
   name: text('name').notNull(),
   secretEnc: text('secret_enc').notNull(),
-  // Куда слать: chat id Telegram (-100…, @channel) или id канала Discord; у вебхука — пусто
+  // Куда слать: chat id Telegram (-100…, @channel)
   target: text('target'),
   topics: text('topics').notNull(), // JSON-массив тем
   enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
@@ -347,23 +341,4 @@ export const tgQueue = sqliteTable(
     error: text('error'),
   },
   (t) => [index('tg_queue_status_idx').on(t.status, t.createdAt)],
-);
-
-export const discordQueue = sqliteTable(
-  'discord_queue',
-  {
-    id: integer('id').primaryKey({ autoIncrement: true }),
-    channelId: integer('channel_id').references(() => notifyChannels.id, { onDelete: 'set null' }),
-    // Снимки: бот «тупой» и шлёт туда, куда сказано — вебхуком или своим ботом в канал
-    webhookUrlEnc: text('webhook_url_enc'),
-    botTokenEnc: text('bot_token_enc'),
-    target: text('target'),
-    embed: text('embed').notNull(),
-    kind: text('kind').notNull().default('alert'),
-    status: text('status', queueStatus).notNull().default('pending'),
-    createdAt: integer('created_at').notNull().$defaultFn(now),
-    sentAt: integer('sent_at'),
-    error: text('error'),
-  },
-  (t) => [index('discord_queue_status_idx').on(t.status, t.createdAt)],
 );

@@ -394,9 +394,8 @@ PUBLIC_URL=https://$DOMAIN
 APP_NAME=Infra Panel
 # Ключ шифрования паролей. Потеряешь — сохранённые пароли не расшифровать. Копия — в Passwork.
 ENCRYPTION_KEY=$key
-# Оповещения: боты на зарубежной VDS забирают очереди через мост (bots/README.md).
-# Секреты: openssl rand -hex 32; затем sudo systemctl restart $UNIT
-BOT_API_TOKEN=
+# Оповещения: бот на зарубежной VDS забирает очередь через мост (bots/README.md).
+# Секрет: openssl rand -hex 32; затем sudo systemctl restart $UNIT
 TG_BOT_API_TOKEN=
 TELEGRAM_BOT_USERNAME=
 EOF

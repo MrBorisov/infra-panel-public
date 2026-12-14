@@ -210,9 +210,8 @@ function cleanup(now: number) {
   db.delete(schema.checks).where(lt(schema.checks.createdAt, now - config.monitor.retentionDays * 24 * HOUR)).run();
   db.delete(schema.events).where(lt(schema.events.createdAt, now - 365 * 24 * HOUR)).run();
   db.delete(schema.notificationsSent).where(lt(schema.notificationsSent.createdAt, now - 400 * 24 * HOUR)).run();
-  // Отправленное и упавшее в очередях ботов храним месяц — для разбора
+  // Отправленное и упавшее в очереди бота храним месяц — для разбора
   db.delete(schema.tgQueue).where(and(ne(schema.tgQueue.status, 'pending'), lt(schema.tgQueue.createdAt, now - 30 * 24 * HOUR))).run();
-  db.delete(schema.discordQueue).where(and(ne(schema.discordQueue.status, 'pending'), lt(schema.discordQueue.createdAt, now - 30 * 24 * HOUR))).run();
   cleanupModules(now);
   purgeExpiredSessions();
 }

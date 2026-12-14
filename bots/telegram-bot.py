@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Telegram-бот оповещений Infra Panel — запускается на зарубежной VDS (Telegram недоступен
-с РФ-сервера, как и Discord). Два дела в одном цикле:
+с РФ-сервера). Два дела в одном цикле:
 
   1. getUpdates → на `/start <token>` привязывает пользователя через
      POST {PANEL_URL}/api/v1/tg/link/

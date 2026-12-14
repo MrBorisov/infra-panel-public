@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { and, eq } from 'drizzle-orm';
-import { app, db, join, makeUser, schema } from './helpers.js';
+import { app, db, join, makeUser, schema, TG_CHANNEL } from './helpers.js';
 
 const { config } = await import('../src/server/config.js');
 const { httpProbe } = await import('../src/server/monitor/probes.js');
@@ -191,15 +191,15 @@ test('канал с чужими темами не переподключить 
 test('счётчик очереди — только своего пространства', async () => {
   const dan = await makeUser('Dan');
   const other = await dan.req('POST', '/api/channels', {
-    kind: 'discord_webhook',
+    ...TG_CHANNEL,
     name: 'Dan',
-    secret: 'https://discord.com/api/webhooks/123456789/abcdefghij',
     topics: ['infra.status'],
   });
+  const pending = async (u: typeof dan) => (await u.req('GET', '/api/notifications')).body.queuePending;
+  const before = await pending(alice);
   for (let i = 0; i < 3; i++) await dan.req('POST', `/api/channels/${other.body.id}/test`);
-  const mine = await alice.req('GET', '/api/notifications');
-  assert.equal(mine.body.queue.discordPending, 0, 'чужие сообщения в очереди не видны');
-  assert.equal((await dan.req('GET', '/api/notifications')).body.queue.discordPending, 3);
+  assert.equal(await pending(alice), before, 'чужие сообщения в очереди не видны');
+  assert.equal(await pending(dan), 3);
 });
 
 test('события модуля на дашборде — только с доступом к модулю, удалённого модуля — никому', async () => {

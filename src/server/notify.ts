@@ -92,7 +92,6 @@ export interface Notice {
 }
 
 const EMOJI: Record<Severity, string> = { critical: '🔴', warning: '⚠️', info: 'ℹ️', ok: '🟢' };
-const COLOR: Record<Severity, number> = { critical: 0xe03131, warning: 0xf08c00, info: 0x4c6ef5, ok: 0x2f9e44 };
 
 export function panelUrl(path: string | undefined, workspaceId: number) {
   if (!path || !config.publicUrl) return null;
@@ -103,21 +102,9 @@ function emojiFor(n: Notice) {
   return n.severity === 'ok' ? EMOJI.ok : (topicDef(n.topic)?.emoji ?? EMOJI[n.severity]);
 }
 
-/** Telegram — обычный текст без parse_mode, как шлют боты из bots/ */
+/** Обычный текст без parse_mode */
 function renderTelegram(n: Notice, workspaceName: string, url: string | null) {
   return [`${emojiFor(n)} ${n.title}`, n.body, url, `📁 ${workspaceName}`].filter(Boolean).join('\n');
-}
-
-/** Discord — embed, бот отправляет его вебхуком как {"embeds":[embed]} */
-function renderDiscord(n: Notice, workspaceName: string, url: string | null) {
-  return {
-    title: `${emojiFor(n)} ${n.title}`.slice(0, 256),
-    ...(n.body ? { description: n.body.slice(0, 4000) } : {}),
-    ...(url ? { url } : {}),
-    color: COLOR[n.severity],
-    footer: { text: `${config.appName} · ${workspaceName}` },
-    timestamp: new Date().toISOString(),
-  };
 }
 
 // ── Рассылка ─────────────────────────────────────────────────────────────
@@ -137,7 +124,7 @@ function telegramRecipients(ws: { id: number; name: string }, topic: NotifyTopic
   return [...out];
 }
 
-/** Ставит сообщение в очереди Telegram и Discord пространства */
+/** Ставит сообщение в очередь: участникам пространства и в его каналы */
 export function dispatch(workspaceId: number, notice: Notice) {
   const ws = db.select().from(schema.workspaces).where(eq(schema.workspaces.id, workspaceId)).get();
   if (!ws) return;
@@ -153,8 +140,7 @@ export function dispatch(workspaceId: number, notice: Notice) {
     db.insert(schema.tgQueue).values({ chatId: String(tgUserId), text }).run();
   }
 
-  // Каналы пространства: свой Telegram-бот, свой Discord-бот, Discord-вебхук
-  const embed = JSON.stringify(renderDiscord(notice, ws.name, url));
+  // Каналы пространства: свои Telegram-боты
   const channels = db
     .select()
     .from(schema.notifyChannels)
@@ -162,21 +148,15 @@ export function dispatch(workspaceId: number, notice: Notice) {
     .all();
   for (const ch of channels) {
     if (!(parseTopics(ch.topics) ?? []).includes(notice.topic)) continue;
-    enqueueForChannel(ch, { text, embed });
+    enqueueForChannel(ch, text);
   }
 }
 
 type Channel = typeof schema.notifyChannels.$inferSelect;
 
-/** Поставить сообщение в очередь канала: секреты — снимком, бот на VDS шлёт туда, куда сказано */
-function enqueueForChannel(ch: Channel, msg: { text: string; embed: string }, kind = 'alert') {
-  if (ch.kind === 'telegram_bot') {
-    db.insert(schema.tgQueue).values({ channelId: ch.id, chatId: ch.target ?? '', botTokenEnc: ch.secretEnc, text: msg.text, kind }).run();
-  } else if (ch.kind === 'discord_bot') {
-    db.insert(schema.discordQueue).values({ channelId: ch.id, botTokenEnc: ch.secretEnc, target: ch.target, embed: msg.embed, kind }).run();
-  } else {
-    db.insert(schema.discordQueue).values({ channelId: ch.id, webhookUrlEnc: ch.secretEnc, embed: msg.embed, kind }).run();
-  }
+/** Поставить сообщение в очередь канала: токен — снимком, бот на VDS шлёт туда, куда сказано */
+function enqueueForChannel(ch: Channel, text: string, kind = 'alert') {
+  db.insert(schema.tgQueue).values({ channelId: ch.id, chatId: ch.target ?? '', botTokenEnc: ch.secretEnc, text, kind }).run();
 }
 
 /** Пишет событие в журнал пространства и, если передано сообщение, рассылает его */
@@ -204,7 +184,7 @@ export function enqueueTelegramTest(tgUserId: number) {
 
 export function enqueueChannelTest(ch: Channel, workspaceName: string) {
   const notice: Notice = { topic: 'infra.status', severity: 'ok', title: `Тестовое сообщение`, body: `Канал «${ch.name}» работает.` };
-  enqueueForChannel(ch, { text: renderTelegram(notice, workspaceName, null), embed: JSON.stringify(renderDiscord(notice, workspaceName, null)) }, 'test');
+  enqueueForChannel(ch, renderTelegram(notice, workspaceName, null), 'test');
 }
 
 // ── Мелочи для текста ────────────────────────────────────────────────────

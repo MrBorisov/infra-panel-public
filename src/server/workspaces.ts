@@ -200,5 +200,4 @@ type Tx = Pick<BetterSQLite3Database<typeof schema>, 'select' | 'delete'>;
 export function purgeChannelQueues(tx: Tx, workspaceId: number) {
   const channelIds = tx.select({ id: schema.notifyChannels.id }).from(schema.notifyChannels).where(eq(schema.notifyChannels.workspaceId, workspaceId));
   tx.delete(schema.tgQueue).where(and(eq(schema.tgQueue.status, 'pending'), inArray(schema.tgQueue.channelId, channelIds))).run();
-  tx.delete(schema.discordQueue).where(and(eq(schema.discordQueue.status, 'pending'), inArray(schema.discordQueue.channelId, channelIds))).run();
 }

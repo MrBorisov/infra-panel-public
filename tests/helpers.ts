@@ -10,9 +10,10 @@ process.env.ENCRYPTION_KEY = randomBytes(32).toString('base64');
 process.env.MONITOR_ENABLED = 'false';
 process.env.LOG_LEVEL = 'silent';
 process.env.PUBLIC_URL = 'https://panel.test';
-export const BRIDGE_TOKENS = { tg: 'tg-bot-secret', bot: 'discord-bot-secret' };
-process.env.BOT_API_TOKEN = BRIDGE_TOKENS.bot;
-process.env.TG_BOT_API_TOKEN = BRIDGE_TOKENS.tg;
+export const BRIDGE_TOKEN = 'tg-bot-secret';
+process.env.TG_BOT_API_TOKEN = BRIDGE_TOKEN;
+/** Токен и чат своего Telegram-бота — для каналов пространства */
+export const TG_CHANNEL = { secret: '7012345678:AAEhBP0av28m9Bh9kRzZx3E0ZtZp8Xyzabc', target: '-1001234567890' };
 process.env.TELEGRAM_BOT_USERNAME = 'panel_test_bot';
 
 /** Подмена fetch: совпадение по origin+path; остальное — 404 */
@@ -50,8 +51,8 @@ export const app = await buildApp({ modules: await testModules() });
 export { db, schema };
 
 /** Запрос бота с VDS к мосту /api/v1/{tg,bot}/* со своим секретом: с телом — POST, без — GET */
-export const bridge = (kind: 'tg' | 'bot', op: string, payload?: object, remoteAddress?: string) =>
-  app.inject({ method: payload ? 'POST' : 'GET', url: `/api/v1/${kind}/${op}/`, headers: { 'x-bot-token': BRIDGE_TOKENS[kind] }, payload, remoteAddress });
+export const bridge = (op: string, payload?: object, remoteAddress?: string) =>
+  app.inject({ method: payload ? 'POST' : 'GET', url: `/api/v1/tg/${op}/`, headers: { 'x-bot-token': BRIDGE_TOKEN }, payload, remoteAddress });
 
 export interface Client {
   userId: number;

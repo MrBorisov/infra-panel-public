@@ -2,7 +2,7 @@ import './use/no-modules.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { eq } from 'drizzle-orm';
-import { app, db, join, makeUser, schema } from './helpers.js';
+import { app, db, join, makeUser, schema, TG_CHANNEL } from './helpers.js';
 
 const { dispatch } = await import('../src/server/notify.js');
 
@@ -48,12 +48,12 @@ test('оповещения: только темы ядра; темы модул�
     s.topics.map((t: { key: string }) => t.key),
     ['infra.status', 'infra.deadline'],
   );
-  assert.equal((await alice.req('POST', '/api/channels', { kind: 'discord_webhook', name: 'x', secret: 'https://discord.com/api/webhooks/1/abc', topics: ['eve.attack'] })).status, 400);
-  const ok = await alice.req('POST', '/api/channels', { kind: 'discord_webhook', name: 'infra', secret: 'https://discord.com/api/webhooks/1/abc', topics: ['infra.status'] });
+  assert.equal((await alice.req('POST', '/api/channels', { ...TG_CHANNEL, name: 'x', topics: ['eve.attack'] })).status, 400);
+  const ok = await alice.req('POST', '/api/channels', { ...TG_CHANNEL, name: 'infra', topics: ['infra.status'] });
   assert.equal(ok.status, 200);
   dispatch(alice.workspaceId, { topic: 'infra.status', severity: 'critical', title: 'web-1 упал' });
   dispatch(alice.workspaceId, { topic: 'eve.attack', severity: 'critical', title: 'Атака' });
-  assert.equal(db.select().from(schema.discordQueue).where(eq(schema.discordQueue.channelId, ok.body.id)).all().length, 1);
+  assert.equal(db.select().from(schema.tgQueue).where(eq(schema.tgQueue.channelId, ok.body.id)).all().length, 1);
 });
 
 test('раздел «Модули» пуст, но работает', async () => {

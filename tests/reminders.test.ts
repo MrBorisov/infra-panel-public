@@ -76,7 +76,7 @@ let tgId = 7_000_000;
 async function linkTelegram(user: Awaited<ReturnType<typeof makeUser>>) {
   const { deepLink } = (await user.req('POST', '/api/me/telegram/link')).body;
   const tg = ++tgId;
-  const res = await bridge('tg', 'link', { link_token: new URL(deepLink).searchParams.get('start'), tg_user_id: tg });
+  const res = await bridge('link', { link_token: new URL(deepLink).searchParams.get('start'), tg_user_id: tg });
   assert.equal(JSON.parse(res.body).ok, true);
   return db.select().from(schema.tgQueue).where(eq(schema.tgQueue.chatId, String(tg))).all();
 }

@@ -1,6 +1,6 @@
 # Infra Panel
 
-A self-hosted panel for keeping track of your infrastructure. It stores VPSes, web hosting, sites, domains, provider accounts and the credentials for them. It watches server and site availability, plus domain, SSL certificate and payment due dates. Alerts go to Telegram and Discord. Every user has their own workspace and can share access to it.
+A self-hosted panel for keeping track of your infrastructure. It stores VPSes, web hosting, sites, domains, provider accounts and the credentials for them. It watches server and site availability, plus domain, SSL certificate and payment due dates. Alerts go to Telegram. Every user has their own workspace and can share access to it.
 
 > The user interface, the alert texts and the code comments are in Russian. UI labels below are given in English with the original Russian label in quotes, e.g. Settings («Настройки»).
 
@@ -15,7 +15,7 @@ A self-hosted panel for keeping track of your infrastructure. It stores VPSes, w
   - domains: expiry date via RDAP, and via WHOIS for .ru/.рф/.su.
 - **Due dates.** Server and hosting payments, domain and SSL expiry. The "Mark as paid" («Отметить оплату») button moves the date by a month or a year. Reminders arrive 7, 3 and 1 day before and on the day (domains also 30 days before). Overdue items are reminded again: daily for the first week (not before 9 a.m. server time), then weekly, and they stop after a month.
 - **Workspaces and delegation.** Every user has their own workspace with servers, sites, domains and passwords. The owner invites others with a one-time link (a newcomer can also sign up with email through it) and grants rights **separately** for the infrastructure (none / view / edit and passwords) and for each installed module, plus the right to manage members. For example, a colleague can see the inventory without seeing server passwords. A member manager cannot grant more rights than they have and cannot appoint other managers.
-- **Alerts.** Personal Telegram with chosen topics (after linking, the bot sends a summary of what is down and which dates are close) and workspace channels: your own Telegram bot, your own Discord bot or a Discord webhook. Messages go only to people with rights to the relevant data. See "Alerts" below.
+- **Alerts.** Personal Telegram with chosen topics (after linking, the bot sends a summary of what is down and which dates are close) and workspace channels: your own Telegram bot in a group or channel. Messages go only to people with rights to the relevant data. See "Alerts" below.
 - **Security.** 2FA (TOTP) and an audit log that records every password view. The system administrator manages users but cannot enter other people's workspaces. Workspace isolation is covered by tests (`npm test`).
 - **Quick entry.** The form opens from the header, from search (`⌘K` / `Ctrl+K` / `/`) and from related lists on a card. A related object can be created straight from a dropdown ("+ Create"), and login and password are entered in the same form. Autofill: site URL → name, domain and server (via DNS), hostname → IP, provider → link to its control panel. "Save and add another" keeps the chosen links and currency. Domains can be pasted as a list: duplicates are marked and expiry dates are fetched automatically.
 
@@ -111,22 +111,19 @@ After editing: `sudo systemctl restart panel` (or `docker compose up -d`).
 | `SESSION_TTL_HOURS` | Session lifetime (168 = a week) |
 | `NODE_ENV`, `COOKIE_SECURE` | `NODE_ENV=production` (set by the Dockerfile and `deploy.sh`) turns on a `Secure` cookie named `__Host-sid`: sign-in works over HTTPS only. `COOKIE_SECURE=true`/`false` sets this explicitly |
 | `LOG_LEVEL` | Log level (`info`) |
-| `BOT_API_TOKEN` | Bridge secret for the Discord poller on the VDS (`openssl rand -hex 32`) |
-| `TG_BOT_API_TOKEN` | Bridge secret for the Telegram bot on the VDS |
+| `TG_BOT_API_TOKEN` | Bridge secret for the Telegram bot on the VDS (`openssl rand -hex 32`) |
 | `TELEGRAM_BOT_USERNAME` | Username of the panel's bot that users link their personal Telegram to |
 | `TG_LINK_TOKEN_EXPIRE_MIN` | How many minutes a Telegram link stays valid (15) |
 | `BOT_ALLOWED_IPS` | Comma-separated IPs of the bot VDS: the `/api/v1/*` bridge accepts requests only from them. Empty — from anywhere (then a leaked bridge secret works from anywhere, and the bridge hands out decrypted bot tokens) |
 | `MONITOR_ENABLED` | `false` turns monitoring off (for development) |
 | `MONITOR_ALLOW_PRIVATE` | `true` allows checking internal addresses (127.0.0.1, 10.x, 192.168.x…). Off by default: otherwise any user could look into the server's internal network through monitoring. Turn it on only if all users are trusted |
 
-## Alerts (Telegram and Discord)
+## Alerts in Telegram
 
-The panel sends nothing itself: it was built for a hosting location where the Telegram and Discord APIs are blocked. Messages wait in a queue; relay bots on a VDS abroad fetch them through the `/api/v1/*` bridge and send them, including on behalf of users' own bots. Installing the bots and the bridge secrets in the panel's `.env` — [bots/README.md](bots/README.md). If your server can reach Telegram and Discord directly, the bots can run on the same server.
+The panel sends nothing itself: it was built for a hosting location where the Telegram API is blocked. Messages wait in a queue; a relay bot on a VDS abroad fetches them through the `/api/v1/*` bridge and sends them, including on behalf of users' own bots. Installing the bot and the bridge secret in the panel's `.env` — [bots/README.md](bots/README.md). If your server can reach Telegram directly, the bot can run on the same server.
 
 **How to connect** (Alerts, «Оповещения»):
 - **Personal Telegram** — "Link Telegram" («Привязать Telegram») → Start in the bot. A test message arrives, and if something is down or dates are close, a summary too.
-- **Discord webhook** — in Discord: channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL. In the panel: "Add channel" → "Discord webhook", topics, then "Test message".
-- **Your own Discord bot** — a token from [discord.com/developers](https://discord.com/developers/applications) (Bot → Reset Token), the bot invited to the server with View Channel, Send Messages and Embed Links; the channel ID — enable developer mode in Discord and use "Copy ID" on the channel. The bot shows as offline in Discord: it only sends.
 - **Your own Telegram bot in a group or channel** — a token from @BotFather and a Chat ID: add the bot to the group (to a channel as an admin) and forward a message from there to @getidsbot; a public channel can use `@name`.
 
 Workspace channels can be added by the owner and by members with "Edit and passwords" on the infrastructure or the right to manage a module. A channel's topics cannot be wider than the rights of the person setting it up.
