@@ -51,6 +51,8 @@ NODE_DIR="$APP_HOME/node"
 NODE_MAJOR="${PANEL_NODE_MAJOR:-24}"
 PORT="${PANEL_PORT:-8090}"
 UNIT="${PANEL_UNIT:-panel}"
+# Часовой пояс панели: по нему сутки и «не раньше 9:00» в напоминаниях о сроках
+PANEL_TZ="${PANEL_TZ:-Europe/Moscow}"
 GIT_URL="${PANEL_GIT_URL:-}"
 REMOTE=origin
 BRANCH=master
@@ -494,6 +496,8 @@ WorkingDirectory=$REPO
 ExecStart=$NODE_DIR/bin/node dist/server/index.js
 Restart=always
 RestartSec=3
+# Сутки и «не раньше 9:00» в напоминаниях — по Москве; системное время сервера (UTC) не трогаем
+Environment=TZ=$PANEL_TZ
 $(hardening)
 
 [Install]

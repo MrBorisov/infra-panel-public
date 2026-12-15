@@ -64,7 +64,7 @@ scp scripts/deploy.sh <server>:/tmp/panel-deploy.sh   # from your machine
 PANEL_DOMAIN=panel.example.com PANEL_GIT_URL=https://github.com/MrBorisov/infra-panel-public.git bash /tmp/panel-deploy.sh install   # on the server
 ```
 
-`PANEL_DOMAIN` (the panel's domain) is always required, `PANEL_GIT_URL` (where to clone from: this repository or your fork) is needed for install. Port, user and directory are `PANEL_*` variables too, see the script header. Pass the `PANEL_*` values you used at install on every deploy as well.
+`PANEL_DOMAIN` (the panel's domain) is always required, `PANEL_GIT_URL` (where to clone from: this repository or your fork) is needed for install. Port, user and directory are `PANEL_*` variables too, see the script header. `PANEL_TZ` (default `Europe/Moscow`) is the panel's time zone: due-date reminders count days and wait until 9:00 in it; the server's system time is left alone. Pass the `PANEL_*` values you used at install on every deploy as well.
 
 The script creates the `panel` user, a deploy key and a `.env` with a fresh `ENCRYPTION_KEY`. For a private repository it prints the public key: add it to the repository's Deploy keys (read-only) and press Enter. Then it clones the code, builds and starts the panel, gets the certificate and asks for the first administrator's email and name.
 

@@ -172,17 +172,19 @@ const THRESHOLDS: Record<Deadline['kind'], number[]> = {
 // молчим — брошенный домен в учёте не должен писать вечно. Раньше «истёк» приходил один раз
 // и терялся, если в тот момент Telegram ещё не был привязан.
 const OVERDUE_DAILY_DAYS = 7;
-// Повторы — днём, а не сразу после полуночи (час по времени сервера, как и граница суток в daysUntil)
-const OVERDUE_FROM_HOUR = 9;
+// Напоминания — днём, а не сразу после полуночи (час по времени панели, как и граница суток в daysUntil;
+// на проде TZ=Europe/Moscow в юните)
+const REMIND_FROM_HOUR = 9;
 
 /** Ступень напоминания: по ней ключ в notifications_sent, одна ступень — одно сообщение */
 function reminderStep(d: Deadline, now: number): string | undefined {
+  if (new Date(now).getHours() < REMIND_FROM_HOUR) return undefined;
   if (d.daysLeft >= 0) {
     const threshold = THRESHOLDS[d.kind].find((t) => d.daysLeft <= t);
     return threshold === undefined ? undefined : String(threshold);
   }
   const overdue = -d.daysLeft;
-  if (overdue > OVERDUE_MAX_DAYS || new Date(now).getHours() < OVERDUE_FROM_HOUR) return undefined;
+  if (overdue > OVERDUE_MAX_DAYS) return undefined;
   return overdue <= OVERDUE_DAILY_DAYS ? `overdue-d${overdue}` : `overdue-w${Math.ceil(overdue / 7)}`;
 }
 

@@ -62,6 +62,10 @@ test('просроченное: неделю каждый день, потом �
 test('до срока — прежние пороги, по одному разу', async () => {
   const expires = Date.UTC(2026, 11, 20, 12);
   const site = addSite('soon', expires);
+  const earlyMorning = new Date(localNoon(expires, -7));
+  earlyMorning.setHours(3);
+  runReminders(earlyMorning.getTime());
+  assert.equal(reminders(site.id).length, 0, 'до 9:00 и пороги не шлём');
   for (let n = 10; n >= 0; n--) runReminders(localNoon(expires, -n));
   assert.deepEqual(
     reminders(site.id).map((e) => e.message.replace(/^.*» /, '')),

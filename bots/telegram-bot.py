@@ -180,6 +180,13 @@ def handle_start(client: httpx.Client, upd: dict):
             f"⚠ Ссылка привязки истекла или неверна. Получите новую на {SITE_DOMAIN} → «Оповещения».")
 
 
+#: Отправленное, о котором панель ещё не знает (mark-sent не дошёл): не шлём второй раз,
+#: а повторяем отметку следующим кругом.
+#: shortcut: живёт в памяти — после перезапуска бота в такое окно сообщение уйдёт повторно.
+_unmarked_sent: set[int] = set()
+_unmarked_failed: dict[str, str] = {}
+
+
 def deliver(client: httpx.Client):
     """Разносит исходящие алерты из очереди сервера."""
     try:
@@ -190,10 +197,10 @@ def deliver(client: httpx.Client):
     except Exception as e:  # noqa: BLE001
         log(f"pending error: {scrub(e)}")
         return
-    if not items:
-        return
+    # Уже отправленное (или упавшее) с недошедшей отметкой — только переотметить
+    items = [n for n in items if n["id"] not in _unmarked_sent and str(n["id"]) not in _unmarked_failed]
 
-    sent, failed = [], {}
+    sent, failed = list(_unmarked_sent), dict(_unmarked_failed)
     #: Кто получил 429 в этом круге: свой бот — по токену, бот панели — по чату. Ждёт только он:
     #: раньше пауза и выход из круга задерживали тревоги всех пространств из-за одного канала
     limited: set[str] = set()
@@ -217,11 +224,20 @@ def deliver(client: httpx.Client):
 
     if sent or failed:
         try:
-            client.post(f"{PANEL_URL}/api/v1/tg/mark-sent/",
-                        headers=AUTH_HEADERS,
-                        json={"ids": sent, "failed": failed}, timeout=15)
+            r = client.post(f"{PANEL_URL}/api/v1/tg/mark-sent/",
+                            headers=AUTH_HEADERS,
+                            json={"ids": sent, "failed": failed}, timeout=15)
+            # 4xx — запрос не примут и при повторе: забываем, чтобы не застрять
+            if r.status_code >= 500:
+                r.raise_for_status()
+            if r.status_code >= 400:
+                log(f"mark-sent отклонён: HTTP {r.status_code}")
+            _unmarked_sent.clear()
+            _unmarked_failed.clear()
         except Exception as e:  # noqa: BLE001
-            log(f"mark-sent error: {scrub(e)}")
+            _unmarked_sent.update(sent)
+            _unmarked_failed.update(failed)
+            log(f"mark-sent error, повторю следующим кругом: {scrub(e)}")
 
 
 def main():
